@@ -1,0 +1,16 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {supabase} from '@/lib/supabase';
+
+function weekKey(d:string){const x=new Date(d);const t=new Date(Date.UTC(x.getFullYear(),x.getMonth(),x.getDate()));const day=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-day);const y=t.getUTCFullYear();const start=new Date(Date.UTC(y,0,1));const w=Math.ceil((((t.getTime()-start.getTime())/86400000)+1)/7);return `${y}-S${String(w).padStart(2,'0')}`}
+const empty:any={id:'',date:'',vehicle_id:'',type:'Gasoil',km_start:'',km_end:'',liters1:'',cost1:'',liters2:'',cost2:'',comment:''};
+
+export default function Conso(){
+ const [vehicles,setVehicles]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[f,setF]=useState<any>(empty),[edit,setEdit]=useState(false);
+ async function load(){const [v,t]=await Promise.all([supabase.from('vehicles').select('*').order('plate'),supabase.from('fuel_tickets').select('*,vehicles(plate)').order('date',{ascending:false})]);setVehicles(v.data||[]);setRows(t.data||[])}
+ useEffect(()=>{load()},[]);
+ function lastKm(id:string){return rows.filter(r=>r.vehicle_id===id&&r.km_end).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]?.km_end||''}
+ async function save(e:any){e.preventDefault(); const total_liters=Number(f.liters1||0)+Number(f.liters2||0),total_cost=Number(f.cost1||0)+Number(f.cost2||0),km_done=f.km_start&&f.km_end?Number(f.km_end)-Number(f.km_start):0; const payload={...f,km_start:Number(f.km_start||0),km_end:Number(f.km_end||0),liters1:Number(f.liters1||0),cost1:Number(f.cost1||0),liters2:Number(f.liters2||0),cost2:Number(f.cost2||0),total_liters,total_cost,km_done,conso_l100:f.type==='Gasoil'&&km_done>0?total_liters/km_done*100:0,week:weekKey(f.date),month:String(f.date).slice(0,7),year:String(f.date).slice(0,4)}; if(edit) await supabase.from('fuel_tickets').update(payload).eq('id',f.id); else await supabase.from('fuel_tickets').insert(payload); if(payload.km_end>0) await supabase.from('vehicles').update({current_km:payload.km_end}).eq('id',f.vehicle_id); setF(empty);setEdit(false);load();}
+ return <><h2>Gasoil / AdBlue</h2><form className="card grid" onSubmit={save}><input type="date" value={f.date||''} onChange={e=>setF({...f,date:e.target.value})}/><select value={f.vehicle_id||''} onChange={e=>{const id=e.target.value;setF({...f,vehicle_id:id,km_start:f.km_start||lastKm(id)})}}><option value="">Camion</option>{vehicles.map(v=><option key={v.id} value={v.id}>{v.plate}</option>)}</select><select value={f.type} onChange={e=>setF({...f,type:e.target.value})}><option>Gasoil</option><option>AdBlue</option></select>{['km_start','km_end','liters1','cost1','liters2','cost2','comment'].map(k=><input key={k} placeholder={k} value={f[k]||''} onChange={e=>setF({...f,[k]:e.target.value})}/>)}
+ <button>{edit?'Modifier':'Ajouter'}</button></form><div className="tablewrap"><table><thead><tr><th>Date</th><th>Plaque</th><th>Type</th><th>Km début</th><th>Km fin</th><th>Total L</th><th>Total €</th><th>Action</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td>{r.date}</td><td>{r.vehicles?.plate}</td><td>{r.type}</td><td>{r.km_start}</td><td>{r.km_end}</td><td>{r.total_liters}</td><td>{r.total_cost}</td><td><button onClick={()=>{setF(r);setEdit(true)}}>Modifier</button></td></tr>)}</tbody></table></div></>
+}
